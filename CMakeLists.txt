@@ -14,6 +14,7 @@
 #	12-NOV-2026	RRL	X-00-14 : The identification is read from tpu.c (__IDENT__, either form X.aa-bb[ECOcc] or
 #				X-aa-bb[ECOc]), __REV__ checked against it; CPack makes the Debian package
 #				yatpu_<aa.bb.cc>_<arch>.deb (prefix /usr, section editors) for .github/workflows/release.yml.
+#	29-NOV-2026	RRL	X.00-15 : tpuscan.c ($SCAN_FAO of what the editor reads from outside); StarLet 1.9.1 or later.
 #
 #	Builds standalone (cmake -S TPU -B build-tpu) or as a part of the WorkBench tree.
 #	Needs the StarLet package installed (cmake --install of utility_routines, /usr/local by default).
@@ -65,7 +66,7 @@ endif()
 message(STATUS "yaTPU identification ${TPU_K_IDENT}, revision ${TPU_K_REV}, package version ${TPU_K_DERIVED}")
 
 # StarLet comes from the installed package (StarLet::starlet, /usr/local by default)
-find_package(StarLet 1.6.3 REQUIRED)
+find_package(StarLet 1.9.1 REQUIRED)
 
 if (CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)			# Standalone build; in the WorkBench tree the root defines these
 	add_definitions( -D__ARCH__NAME__="${CMAKE_HOST_SYSTEM_PROCESSOR}" )
@@ -88,7 +89,7 @@ add_custom_command(
 	COMMENT	"Embedding tpu.hlp"
 )
 
-add_executable(tpu tpu.c tpumsg.h tpukeys.h ${CMAKE_CURRENT_BINARY_DIR}/tpu_help.h)
+add_executable(tpu tpu.c tpuscan.c tpuscan.h tpumsg.h tpukeys.h ${CMAKE_CURRENT_BINARY_DIR}/tpu_help.h)
 add_executable(keycode keycode.c tpukeys.h)
 
 target_include_directories(tpu PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -132,3 +133,13 @@ if ( CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME )			# Standalone only: in the Work
 
 	include(CPack)
 endif()
+
+# Differential test of tpuscan.c against the sscanf()/fscanf()/strtol() code it replaced (cmake --build, then ctest).  The
+# scenarios of tests/ptytest.py and tests/esctest.py drive the editor in a pty and stay outside CTest, as before.
+enable_testing()
+add_executable(test_scan EXCLUDE_FROM_ALL tests/test_scan.c tpuscan.c)
+target_include_directories(test_scan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_scan StarLet::starlet)
+add_test(NAME build_test_scan COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target test_scan)
+add_test(NAME test_scan COMMAND test_scan)
+set_tests_properties(test_scan PROPERTIES DEPENDS build_test_scan)

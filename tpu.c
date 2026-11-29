@@ -1,6 +1,6 @@
 #define	__MODULE__	"TPU"
-#define	__IDENT__	"X-00-14"
-#define	__REV__		"00.14.00"
+#define	__IDENT__	"X.00-15"
+#define	__REV__		"0.15.0"
 
 /*
 **++
@@ -76,6 +76,12 @@
 **				reverse), GOLD-KP0 OPEN LINE, GOLD-KP1 CHANGE CASE (the selection, or the character under
 **				the cursor and a step on), GOLD-KP2 ERASE END OF LINE (EDT's DEL EOL, RESTORE brings it
 **				back). LINE stays on GOLD-L, REPLACE on GOLD-R, MOVE BY LINE has no default key.
+**	29-NOV-2026	RRL	X.00-15 : What the editor reads from outside is scanned by $SCAN_FAO of StarLet 1.9.1
+**				(tpuscan.c), not by sscanf()/fscanf()/strtol(): the cursor position report, a line of
+**				the journal (a line that is not an integer ends the recovery and says so, $LOG_FAO),
+**				the "#hex" name of a key (no "0x", no sign, up to 1FFFF), the numbers of GOTO LINE and
+**				REPEAT (blanks around, no sign, nothing after; a line number past the end is the last
+**				line - a number of 2**32 or more used to wrap).
 **
 **--
 */
@@ -85,6 +91,7 @@
 #define	__FAC__		"TPU"
 #define	__TFAC__	__FAC__ ": "
 #include	"utility_routines.h"
+#include	"starlet.h"
 
 #include	<stdio.h>
 #include	<stdlib.h>
@@ -107,6 +114,7 @@
 #include	"tpu_help.h"					/* Generated from tpu.hlp at build time		*/
 #include	"tpumsg.h"					/* Message catalogue				*/
 #include	"tpukeys.h"					/* Key codes and escape sequences		*/
+#include	"tpuscan.h"					/* $SCAN_FAO of what is read from outside	*/
 
 /* Condition code status: only ERROR/FATAL are failures, INFO and WARN are fine - the same rule
  * as StarLet's $STS_ERROR(), but a function, not a macro: $STS_ERROR() names its argument twice
@@ -729,7 +737,7 @@ int	l_n = 0, l_c, l_len, l_prefix;
 		/* Cursor Position Report: ESC [ rows ; cols R  - answer to our size query	*/
 		if ( l_seq[1] == '[' && l_c == 'R' )
 			{
-			if ( sscanf(l_seq + 2, "%d;%dR", &s_cpr_rows, &s_cpr_cols) == 2 )
+			if ( 1 & tpu$scan_cpr(l_seq, l_n, &s_cpr_rows, &s_cpr_cols, NULL) )
 				return	KEY_CPR;
 			break;
 			}
@@ -815,7 +823,7 @@ int	l_k;
 				break;
 			}
 		l_seq[l_n] = '\0';
-		sscanf(l_seq + 2, "%d;%dR", &s_cpr_rows, &s_cpr_cols);
+		tpu$scan_cpr(l_seq, l_n, &s_cpr_rows, &s_cpr_cols, NULL);
 		}
 		}
 
@@ -3024,21 +3032,59 @@ static int	s_journal_load (
 	)
 {
 FILE *	l_f;
-int	l_k, l_alloc = 1024;
+char *	l_buf = NULL, * l_tmp;
+size_t	l_len = 0, l_cap = 0, l_got, l_pos = 0, l_start = 0, l_lineno = 1;
+int	l_k, l_alloc = 1024, l_sts;
 
 	if ( !(l_f = fopen(s_journal_name, "r")) )
 		return	s_tpu_msg(TPU$_JNLOPEN, s_journal_name, strerror(errno));
 
+	/* The whole journal is read, then scanned a line at a time ($SCAN_FAO wants a text, not a stream)	*/
+	for ( ;; )
+		{
+		if ( l_len == l_cap )
+			{
+			l_cap = l_cap ? l_cap * 2 : 65536;
+
+			if ( !(l_tmp = realloc(l_buf, l_cap)) )
+				{
+				/* A journal cut at a random place may end in the middle of a key: nothing is recovered	*/
+				$LOG_FAO(STS$K_ERROR, "journal !AZ: no memory for !UL bytes (errno !SL), nothing is recovered",
+					s_journal_name, (unsigned) l_cap, errno);
+				free(l_buf);
+				l_buf = NULL;
+				l_len = 0;
+
+				break;
+				}
+
+			l_buf = l_tmp;
+			}
+
+		if ( !(l_got = fread(l_buf + l_len, 1, l_cap - l_len, l_f)) )
+			break;
+
+		l_len += l_got;
+		}
+
+	fclose(l_f);
+
 	s_recover = malloc(l_alloc * sizeof(int));
 
-	while ( fscanf(l_f, "%d", &l_k) == 1 )
+	while ( l_buf && (l_start = l_pos, 1 & (l_sts = tpu$scan_jnl(l_buf, l_len, &l_pos, &l_k))) )
 		{
 		if ( s_recover_len == l_alloc )
 			s_recover = realloc(s_recover, (l_alloc *= 2) * sizeof(int));
 		s_recover[s_recover_len++] = l_k;
+		l_lineno++;
 		}
 
-	fclose(l_f);
+	/* The end of the journal is the end of the recovery; a line that is not a key ends it too, and says so	*/
+	if ( l_buf && l_sts != FAO$K_EOS )
+		$LOG_FAO(STS$K_WARN, "journal !AZ: line !UL is not a key (column !UL), the recovery stops before it",
+			s_journal_name, (unsigned) l_lineno, (unsigned) (l_pos - l_start + 1));
+
+	free(l_buf);
 
 	return	s_tpu_msg(TPU$_RECOVERING, s_recover_len, s_journal_name);
 }
@@ -3557,11 +3603,7 @@ char	l_buf[32];
 		}
 	else if ( l_buf[0] == '#' && a_len > 1 )
 		{
-		char	*l_end;
-
-		l_c = strtol(l_buf + 1, &l_end, 16);
-
-		if ( *l_end || l_c < 0 )
+		if ( !(1 & tpu$scan_keyhex(l_buf, a_len, &l_c, NULL)) )
 			return	STS$K_ERROR;
 		}
 	else if ( a_len == 1 )
@@ -4551,16 +4593,16 @@ static int	s_cmd_line (
 	)
 {
 char	l_num[32];
-long	l_n;
+uint64_t l_n;
 TPU$BUFFER *l_b = CURBUF;
 
 	if ( TPU$FAILED(s_arg_or_prompt(a_arg, "Line number: ", l_num, sizeof(l_num))) )
 		return	STS$K_ERROR;
 
-	if ( (l_n = strtol(l_num, NULL, 10)) < 1 )
+	if ( !(1 & tpu$scan_count(l_num, strlen(l_num), 1, UINT64_MAX, &l_n, NULL)) )
 		return	s_tpu_msg(TPU$_BADLINE, l_num);
 
-	l_b->cur_line = $MIN((unsigned) l_n, l_b->nlines) - 1;
+	l_b->cur_line = (l_n < l_b->nlines ? (unsigned) l_n : l_b->nlines) - 1;		/* $MIN is an int one: not for this */
 	l_b->cur_col = 0;
 
 	return	STS$K_SUCCESS;
@@ -5568,13 +5610,13 @@ static int	s_cmd_repeat (
 	)
 {
 char	l_num[32];
-long	l_n;
+uint64_t l_n;
 int	l_k;
 
 	if ( TPU$FAILED(s_arg_or_prompt(a_arg, "Repeat count: ", l_num, sizeof(l_num))) )
 		return	STS$K_ERROR;
 
-	if ( (l_n = strtol(l_num, NULL, 10)) < 1 || l_n > TPU$K_PBSZ / 2 )
+	if ( !(1 & tpu$scan_count(l_num, strlen(l_num), 1, TPU$K_PBSZ / 2, &l_n, NULL)) )
 		return	s_tpu_msg(TPU$_BADCOUNT, l_num);
 
 	l_k = s_key_ask("Press the key to repeat: ");
@@ -5582,10 +5624,10 @@ int	l_k;
 	{
 	int	l_seq[l_n];
 
-	for ( int l_i = 0; l_i < l_n; l_i++ )
+	for ( int l_i = 0; l_i < (int) l_n; l_i++ )
 		l_seq[l_i] = l_k;
 
-	return	s_pb_push_front(l_seq, l_n);
+	return	s_pb_push_front(l_seq, (int) l_n);
 	}
 }
 

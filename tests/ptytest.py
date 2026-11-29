@@ -122,6 +122,14 @@ check('5 recovered text', 'xyz' in screen(out) and 'qq' in screen(out), screen(o
 send(m, CZ); finish(p, m)
 check('5 recovered file', open(f).read() == 'xyz\nqq\n', repr(open(f).read()))
 
+# 5b. a journal with a line that is not a key (X.00-15, $SCAN_FAO): the keys before it are replayed, the rest is not, a warning says so
+f = os.path.join(W, 't5b.txt'); open(f, 'w').close()
+open(f + '.tjl', 'w').write(''.join('%d\n' % ord(c) for c in 'good') + 'bad\n' + ''.join('%d\n' % ord(c) for c in 'lost'))
+p, m = spawn(['-recover', 't5b.txt']); out = drain(m, 1.0)
+check('5b recovered the keys before the bad line', 'good' in screen(out) and 'lost' not in screen(out), screen(out)[:300])
+check('5b the bad line is named', 'line 5 is not a key' in out.decode('utf-8', 'replace') or 'line 5 is not a key' in screen(out), out[:300].decode('utf-8', 'replace'))
+send(m, CZ); finish(p, m)
+
 # 6. resize: 24x80 -> 40x100, status line must move to row 38 (hint line 39, message line 40)
 p, m = spawn([]); drain(m)
 fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 100, 0, 0))

@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/SysMan-One/yaTPU?sort=date)](https://github.com/SysMan-One/yaTPU/releases/latest)
 
 A lightweight text editor in the spirit of DEC TPU/EVE. Plain C, termios and VT100
-escape sequences, no ncurses. Depends only on the installed StarLet package (`utility_routines`, 1.6.3 or later, found via `find_package(StarLet)`).
+escape sequences, no ncurses. Depends only on the installed StarLet package (`utility_routines`, 1.9.1 or later, found via `find_package(StarLet)`).
 The key table `tpukeys.h` is shared with `keycode`, a utility that prints the bytes a key sends and the TPU name of the key.
 
 ## Build

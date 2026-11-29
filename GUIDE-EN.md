@@ -28,7 +28,7 @@ Contents:
 
 ## 1. Build and start
 
-You need the StarLet package installed (`utility_routines`, version 1.6.3 or newer).
+You need the StarLet package installed (`utility_routines`, version 1.9.1 or newer).
 It usually lives in `/usr/local`.
 
     cmake -S . -B build

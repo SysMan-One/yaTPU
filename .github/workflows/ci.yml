@@ -50,6 +50,10 @@
 #                                       fixed 0.8 s); STARLET_REF fde1672 =
 #                                       StarLet 1.7.3, the same as release.yml.
 #
+#               29-NOV-2026     RRL     X.00-15 : STARLET_REF 25ff54a = StarLet 1.9.1
+#                                       ($SCAN_FAO); the differential test of
+#                                       tpuscan.c (test_scan) is run by ctest.
+#
 #--
 
 name: CI
@@ -65,7 +69,7 @@ permissions:
 
 # The pinned commit of StarLet - moved by hand, after a check
 env:
-  STARLET_REF: fde1672f770155df542b8b909fa3b9470f642044     # StarLet 1.7.3 (tag v1.7.3)
+  STARLET_REF: 25ff54afb32e38e3f32c7683781072cc10b25e11     # StarLet 1.9.1
 
 defaults:
   run:
@@ -116,6 +120,11 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel
+
+      - name: Test - test_scan (tpuscan.c against the sscanf/strtol code it replaced)
+        run: |
+          cmake --build build --target test_scan
+          ctest --test-dir build --output-on-failure
 
       # Scratch directories and the tpu path must be absolute (the scripts cd there)
       - name: Test - ptytest.py

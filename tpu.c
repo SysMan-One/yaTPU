@@ -1,6 +1,6 @@
 #define	__MODULE__	"TPU"
-#define	__IDENT__	"X.00-15"
-#define	__REV__		"0.15.0"
+#define	__IDENT__	"X.00-15ECO01"
+#define	__REV__		"0.15.1"
 
 /*
 **++
@@ -82,6 +82,11 @@
 **				the "#hex" name of a key (no "0x", no sign, up to 1FFFF), the numbers of GOTO LINE and
 **				REPEAT (blanks around, no sign, nothing after; a line number past the end is the last
 **				line - a number of 2**32 or more used to wrap).
+**	29-NOV-2026	RRL	X.00-15ECO01 : The warning "line is not a key" of RECOVER was printed by $LOG_FAO before
+**				the terminal is set up, and the screen clear wiped it (TheWorks 48-120); it is now the
+**				catalogue message TPU$_JNLBADLINE, given through s_tpu_msg() after TPU$_RECOVERING, so
+**				it stays on the message line of the first screen (and in the MESSAGES buffer). The
+**				$LOG_FAO line stays (seen on stderr when it is redirected).
 **
 **--
 */
@@ -3025,7 +3030,8 @@ static void	s_journal_close (
  *  IMPLICIT INPUTS/OUTPUTS:
  *	s_recover, s_recover_len	the keys read
  *
- *  RETURNS: TPU$_RECOVERING or TPU$_JNLOPEN
+ *  RETURNS: TPU$_RECOVERING or TPU$_JNLOPEN; TPU$_JNLBADLINE is given too, after RECOVERING, for a line that
+ *  is not a key
  */
 static int	s_journal_load (
 	void
@@ -3034,7 +3040,7 @@ static int	s_journal_load (
 FILE *	l_f;
 char *	l_buf = NULL, * l_tmp;
 size_t	l_len = 0, l_cap = 0, l_got, l_pos = 0, l_start = 0, l_lineno = 1;
-int	l_k, l_alloc = 1024, l_sts;
+int	l_k, l_alloc = 1024, l_sts, l_bad;
 
 	if ( !(l_f = fopen(s_journal_name, "r")) )
 		return	s_tpu_msg(TPU$_JNLOPEN, s_journal_name, strerror(errno));
@@ -3080,13 +3086,22 @@ int	l_k, l_alloc = 1024, l_sts;
 		}
 
 	/* The end of the journal is the end of the recovery; a line that is not a key ends it too, and says so	*/
-	if ( l_buf && l_sts != FAO$K_EOS )
+	l_bad = l_buf && l_sts != FAO$K_EOS;
+
+	if ( l_bad )
 		$LOG_FAO(STS$K_WARN, "journal !AZ: line !UL is not a key (column !UL), the recovery stops before it",
 			s_journal_name, (unsigned) l_lineno, (unsigned) (l_pos - l_start + 1));
 
 	free(l_buf);
 
-	return	s_tpu_msg(TPU$_RECOVERING, s_recover_len, s_journal_name);
+	/* The log line above is gone with the screen clear of s_term_init(); the message line is not: the warning
+	 * goes last, so that it is what the first screen shows, and the code returned is that of RECOVERING	*/
+	l_sts = s_tpu_msg(TPU$_RECOVERING, s_recover_len, s_journal_name);
+
+	if ( l_bad )
+		s_tpu_msg(TPU$_JNLBADLINE, s_journal_name, (unsigned) l_lineno);
+
+	return	l_sts;
 }
 
 /*

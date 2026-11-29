@@ -20,6 +20,7 @@
 **	28-SEP-2026	RRL	X-00-05 (REV 00.05.00) : HINTSON, HINTSOFF for the HINTS command.
 **	29-SEP-2026	RRL	X-00-09 (REV 00.09.00) : KEYSLOADED, KEYSERRORS, KEYSSAVED, BADKEYLINE, BADKEY, BADKEYCMD,
 **				BADMACRO for the key files.
+**	29-NOV-2026	RRL	X.00-15ECO01 : JNLBADLINE for a journal line that is not a key.
 **
 **--
 */
@@ -91,6 +92,7 @@
 	X(BADKEY,	E, "%s line %d: unknown key \"%.*s\"") \
 	X(BADKEYCMD,	E, "%s line %d: unknown command \"%s\"") \
 	X(BADMACRO,	E, "%s line %d: bad KEYS string") \
+	X(JNLBADLINE,	W, "journal %s: line %u is not a key, the rest is dropped") \
 	X(NOMSG,	F, "message number %#x is not in the catalogue")
 
 /* Severity letters to STS$K_ codes */

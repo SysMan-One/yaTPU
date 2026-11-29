@@ -472,6 +472,7 @@ in the `MESSAGES` buffer.
 | JNLOPEN    | E, `cannot open journal X: reason`   | Started with `-recover`, but there is no journal. The editor leaves. Start without `-recover`. |
 | RECOVERING | I, `recovering N keys from X`        | The replay is running. |
 | RECOVSTOP  | E, `recovery stopped at key N of M: reason` | A replayed key failed, most often because the file changed since that session. The rest of the journal is dropped. Look at what came back and save it. |
+| JNLBADLINE | W, `journal X: line N is not a key, the rest is dropped` | The journal has a damaged line; the keys before it are replayed, the rest is dropped. Shown after RECOVERING, so it is what the first screen says. |
 
 ### Internal
 
